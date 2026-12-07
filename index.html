@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🌱 Dashboard Irrigation ESP32</title>
+    
+    <!-- MQTT.js pour temps réel -->
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    
+    <!-- Chart.js pour le graphique -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- Font Awesome pour les icônes -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        /* ============================================
+           STYLE GÉNÉRAL - THÈME SOMBRE
+           ============================================ */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+            color: #ffffff;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        /* ============================================
+           HEADER
+           ============================================ */
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+            padding: 20px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 15px;
+            backdrop-filter: blur(10px);
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            background: linear-gradient(90deg, #00ff88, #00d4ff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 10px;
+        }
+
+        .header .status {
+            display: inline-block;
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-size: 0.9em;
+            font-weight: bold;
+        }
+
+        .status-connected {
+            background: #00ff88;
+            color: #000;
+        }
+
+        .status-disconnected {
+            background: #ff4444;
+            color: #fff;
+        }
+
+        /* ============================================
+           GRILLE DES CARTES CAPTEURS
+           ============================================ */
+        .cards-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .card {
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 20px;
+            padding: 25px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: transform 0.3s, box-shadow 0.3s;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px rgba(0, 212, 255, 0.2);
+        }
+
+        .card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 4px;
+            background: linear-gradient(90deg, #00ff88, #00d4ff);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .card-title {
+            font-size: 1.1em;
+            color: #b0b0b0;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .card-icon {
+            font-size: 1.5em;
+        }
+
+        .card-value {
+            font-size: 3em;
+            font-weight: bold;
+            margin: 10px 0;
+        }
+
+        .card-unit {
+            font-size: 0.5em;
+            color: #b0b0b0;
+        }
+
+        .card-subtitle {
+            font-size: 0.9em;
+            color: #888;
+        }
+
+        /* Couleurs spécifiques par capteur */
+        .card-temp .card-value { color: #ff6b6b; }
+        .card-hum-air .card-value { color: #4ecdc4; }
+        .card-hum-sol .card-value { color: #95e1d3; }
+        .card-water .card-value { color: #45b7d1; }
+        .card-rain .card-value { color: #a8d8ea; }
+        .card-pump .card-value { color: #00ff88; }
+        .card-pump.off .card-value { color: #ff4444; }
+
+        /* ============================================
+           BARRE DE PROGRESSION (Niveau Eau)
+           ============================================ */
+        .progress-bar {
+            width: 100%;
+            height: 10px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            overflow: hidden;
+            margin-top: 10px;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #45b7d1, #00d4ff);
+            border-radius: 10px;
+            transition: width 0.5s ease;
+        }
+
+        /* ============================================
+           BOUTONS CONTRÔLE POMPE
+           ============================================ */
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            margin: 30px 0;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            padding: 15px 40px;
+            font-size: 1.2em;
+            font-weight: bold;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .btn-on {
+            background: linear-gradient(135deg, #00ff88, #00d4ff);
+            color: #000;
+            box-shadow: 0 5px 20px rgba(0, 255, 136, 0.4);
+        }
+
+        .btn-on:hover {
+            transform: scale(1.05);
+            box-shadow: 0 8px 30px rgba(0, 255, 136, 0.6);
+        }
+
+        .btn-off {
+            background: linear-gradient(135deg, #ff4444, #ff6b6b);
+            color: #fff;
+            box-shadow: 0 5px 20px rgba(255, 68, 68, 0.4);
+        }
+
+        .btn-off:hover {
+            transform: scale(1.05);
+            box-shadow: 0 8px 30px rgba(255, 68, 68, 0.6);
+        }
+
+        .btn:active {
+            transform: scale(0.95);
+        }
+
+        /* ============================================
+           SECTION GRAPHIQUE
+           ============================================ */
+        .chart-section {
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 20px;
+            padding: 30px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            margin-top: 30px;
+        }
+
+        .chart-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .chart-title {
+            font-size: 1.5em;
+            font-weight: bold;
+        }
+
+        .chart-legend {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.9em;
+        }
+
+        .legend-color {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+
+        .chart-container {
+            position: relative;
+            height: 400px;
+            width: 100%;
+        }
+
+        /* ============================================
+           FOOTER
+           ============================================ */
+        .footer {
+            text-align: center;
+            margin-top: 40px;
+            padding: 20px;
+            color: #888;
+            font-size: 0.9em;
+        }
+
+        /* ============================================
+           RESPONSIVE
+           ============================================ */
+        @media (max-width: 768px) {
+            .header h1 { font-size: 1.8em; }
+            .card-value { font-size: 2.2em; }
+            .chart-container { height: 300px; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- ============================================
+         HEADER
+         ============================================ -->
+    <div class="header">
+        <h1><i class="fas fa-leaf"></i> Dashboard Irrigation</h1>
+        <div id="connectionStatus" class="status status-disconnected">
+            <i class="fas fa-circle"></i> Déconnecté
+        </div>
+    </div>
+
+    <!-- ============================================
+         CARTES CAPTEURS
+         ============================================ -->
+    <div class="cards-grid">
+        
+        <!-- Température -->
+        <div class="card card-temp">
+            <div class="card-header">
+                <div class="card-title">
+                    <i class="fas fa-thermometer-half card-icon"></i>
+                    Température
+                </div>
+            </div>
+            <div class="card-value">
+                <span id="tempValue">--</span><span class="card-unit">°C</span>
+            </div>
+            <div class="card-subtitle">
+                <i class="fas fa-arrow-up"></i> <span id="tempDelta">+0.0</span>°
+            </div>
+        </div>
+
+        <!-- Humidité Air -->
+        <div class="card card-hum-air">
+            <div class="card-header">
+                <div class="card-title">
+                    <i class="fas fa-cloud card-icon"></i>
+                    Humidité Air
+                </div>
+            </div>
+            <div class="card-value">
+                <span id="humAirValue">--</span><span class="card-unit">%</span>
+            </div>
+            <div class="progress-bar">
+                <div class="progress-fill" id="humAirBar" style="width: 0%"></div>
+            </div>
+        </div>
+
+        <!-- Humidité Sol -->
+        <div class="card card-hum-sol">
+            <div class="card-header">
+                <div class="card-title">
+                    <i class="fas fa-seedling card-icon"></i>
+                    Humidité Sol
+                </div>
+            </div>
+            <div class="card-value">
+                <span id="humSolValue">--</span><span class="card-unit">%</span>
+            </div>
+            <div class="card-subtitle" id="humSolStatus">En attente...</div>
+        </div>
+
+        <!-- Niveau Eau -->
+        <div class="card card-water">
+            <div class="card-header">
+                <div class="card-title">
+                    <i class="fas fa-tint card-icon"></i>
+                    Niveau Eau
+                </div>
+            </div>
+            <div class="card-value">
+                <span id="waterValue">--</span><span class="card-unit">%</span>
+            </div>
+            <div class="progress-bar">
+                <div class="progress-fill" id="waterBar" style="width: 0%"></div>
+            </div>
+        </div>
+
+        <!-- Pluie -->
+        <div class="card card-rain">
+            <div class="card-header">
+                <div class="card-title">
+                    <i class="fas fa-cloud-rain card-icon"></i>
+                    Pluie
+                </div>
+            </div>
+            <div class="card-value">
+                <span id="rainValue">--</span><span class="card-unit">%</span>
+            </div>
+            <div class="card-subtitle" id="rainStatus">En attente...</div>
+        </div>
+
+        <!-- Pompe -->
+        <div class="card card-pump" id="pumpCard">
+            <div class="card-header">
+                <div class="card-title">
+                    <i class="fas fa-cog card-icon"></i>
+                    Pompe
+                </div>
+                <i class="fas fa-circle" id="pumpIndicator" style="color: #888;"></i>
+            </div>
+            <div class="card-value" id="pumpValue">--</div>
+            <div class="card-subtitle" id="pumpStatus">En attente...</div>
+        </div>
+
+    </div>
+
+    <!-- ============================================
+         BOUTONS CONTRÔLE
+         ============================================ -->
+    <div class="controls">
+        <button class="btn btn-on" onclick="controlPump('ON')">
+            <i class="fas fa-power-off"></i> Allumer Pompe
+        </button>
+        <button class="btn btn-off" onclick="controlPump('OFF')">
+            <i class="fas fa-stop-circle"></i> Éteindre Pompe
+        </button>
+    </div>
+
+    <!-- ============================================
+         GRAPHIQUE HISTORIQUE
+         ============================================ -->
+    <div class="chart-section">
+        <div class="chart-header">
+            <div class="chart-title">
+                <i class="fas fa-chart-line"></i> Historique des Capteurs (24h)
+            </div>
+            <div class="chart-legend">
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #ff6b6b;"></div>
+                    <span>Température</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #4ecdc4;"></div>
+                    <span>Humidité Air</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #95e1d3;"></div>
+                    <span>Humidité Sol</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #45b7d1;"></div>
+                    <span>Niveau Eau</span>
+                </div>
+            </div>
+        </div>
+        <div class="chart-container">
+            <canvas id="historyChart"></canvas>
+        </div>
+    </div>
+
+    <!-- ============================================
+         FOOTER
+         ============================================ -->
+    <div class="footer">
+        <p>🌱 Système d'Irrigation Intelligent - ESP32 + MQTT + Neon DB</p>
+        <p>Dernière mise à jour : <span id="lastUpdate">--</span></p>
+    </div>
+
+    <!-- ============================================
+         JAVASCRIPT
+         ============================================ -->
+    <script>
+        // ============================================
+        // CONFIGURATION
+        // ============================================
+        
+        // Broker MQTT public (HiveMQ)
+        const MQTT_BROKER = 'wss://broker.hivemq.com:8884/mqtt';
+        
+        // ⚠️ REMPLACEZ par l'URL de votre backend Vercel
+        const API_URL = 'https://backend-irrigation.vercel.app/api/sensors';
+        
+        // Topics MQTT
+        const TOPICS = {
+            TEMP: 'irrigation/temperature',
+            HUM_AIR: 'irrigation/humidite_air',
+            HUM_SOL: 'irrigation/humidite_sol',
+            WATER: 'irrigation/niveau_eau',
+            RAIN: 'irrigation/pluie',
+            PUMP: 'irrigation/pompe_statut',
+            ALL: 'irrigation/toutes_donnees'
+        };
+
+        // ============================================
+        // VARIABLES GLOBALES
+        // ============================================
+        let mqttClient = null;
+        let chart = null;
+        let lastTemp = 0;
+
+        // ============================================
+        // INITIALISATION
+        // ============================================
+        document.addEventListener('DOMContentLoaded', () => {
+            initChart();
+            connectMQTT();
+            loadHistoricalData();
+            
+            // Recharger les données toutes les 5 minutes
+            setInterval(loadHistoricalData, 300000);
+        });
+
+        // ============================================
+        // CONNEXION MQTT
+        // ============================================
+        function connectMQTT() {
+            console.log('🔌 Connexion MQTT...');
+            
+            mqttClient = mqtt.connect(MQTT_BROKER, {
+                clientId: 'dashboard_' + Math.random().toString(16).substr(2, 8),
+                clean: true,
+                reconnectPeriod: 5000
+            });
+
+            mqttClient.on('connect', () => {
+                console.log('✅ MQTT Connecté');
+                updateConnectionStatus(true);
+                
+                // S'abonner à tous les topics
+                mqttClient.subscribe('irrigation/#', (err) => {
+                    if (err) {
+                        console.error('❌ Erreur abonnement:', err);
+                    } else {
+                        console.log('📡 Abonné à irrigation/#');
+                    }
+                });
+            });
+
+            mqttClient.on('message', (topic, message) => {
+                const value = message.toString();
+                handleMessage(topic, value);
+            });
+
+            mqttClient.on('error', (err) => {
+                console.error('❌ Erreur MQTT:', err);
+                updateConnectionStatus(false);
+            });
+
+            mqttClient.on('offline', () => {
+                console.log('⚠️ MQTT Hors ligne');
+                updateConnectionStatus(false);
+            });
+        }
+
+        // ============================================
+        // GESTION DES MESSAGES MQTT
+        // ============================================
+        function handleMessage(topic, value) {
+            console.log(`📨 ${topic}: ${value}`);
+            
+            switch(topic) {
+                case TOPICS.TEMP:
+                    updateTemp(value);
+                    break;
+                case TOPICS.HUM_AIR:
+                    updateHumAir(value);
+                    break;
+                case TOPICS.HUM_SOL:
+                    updateHumSol(value);
+                    break;
+                case TOPICS.WATER:
+                    updateWater(value);
+                    break;
+                case TOPICS.RAIN:
+                    updateRain(value);
+                    break;
+                case TOPICS.PUMP:
+                    updatePump(value);
+                    break;
+                case TOPICS.ALL:
+                    // JSON complet - optionnel
+                    try {
+                        const data = JSON.parse(value);
+                        console.log('📦 Données complètes:', data);
+                    } catch(e) {}
+                    break;
+            }
+            
+            updateLastUpdate();
+        }
+
+        // ============================================
+        // MISE À JOUR DES CARTES
+        // ============================================
+        function updateTemp(value) {
+            const temp = parseFloat(value);
+            document.getElementById('tempValue').textContent = temp.toFixed(1);
+            
+            const delta = (temp - lastTemp).toFixed(1);
+            const deltaEl = document.getElementById('tempDelta');
+            deltaEl.textContent = (delta >= 0 ? '+' : '') + delta;
+            lastTemp = temp;
+        }
+
+        function updateHumAir(value) {
+            const hum = parseFloat(value);
+            document.getElementById('humAirValue').textContent = hum.toFixed(0);
+            document.getElementById('humAirBar').style.width = hum + '%';
+        }
+
+        function updateHumSol(value) {
+            const hum = parseInt(value);
+            document.getElementById('humSolValue').textContent = hum;
+            
+            const statusEl = document.getElementById('humSolStatus');
+            if (hum < 40) {
+                statusEl.innerHTML = '<i class="fas fa-exclamation-triangle" style="color: #ff6b6b;"></i> Sol sec - Arrosage nécessaire';
+            } else if (hum < 70) {
+                statusEl.innerHTML = '<i class="fas fa-check" style="color: #ffd700;"></i> Humidité correcte';
+            } else {
+                statusEl.innerHTML = '<i class="fas fa-check" style="color: #00ff88;"></i> Sol bien humidifié';
+            }
+        }
+
+        function updateWater(value) {
+            const level = parseInt(value);
+            document.getElementById('waterValue').textContent = level;
+            document.getElementById('waterBar').style.width = level + '%';
+        }
+
+        function updateRain(value) {
+            const rain = parseInt(value);
+            document.getElementById('rainValue').textContent = rain;
+            
+            const statusEl = document.getElementById('rainStatus');
+            if (rain < 30) {
+                statusEl.innerHTML = '<i class="fas fa-sun" style="color: #ffd700;"></i> Pas de pluie';
+            } else if (rain < 70) {
+                statusEl.innerHTML = '<i class="fas fa-cloud" style="color: #aaa;"></i> Pluie légère';
+            } else {
+                statusEl.innerHTML = '<i class="fas fa-cloud-showers-heavy" style="color: #45b7d1;"></i> Forte pluie';
+            }
+        }
+
+        function updatePump(value) {
+            const pumpCard = document.getElementById('pumpCard');
+            const pumpValue = document.getElementById('pumpValue');
+            const pumpIndicator = document.getElementById('pumpIndicator');
+            const pumpStatus = document.getElementById('pumpStatus');
+            
+            if (value === 'ON') {
+                pumpValue.textContent = 'ON';
+                pumpCard.classList.remove('off');
+                pumpIndicator.style.color = '#00ff88';
+                pumpStatus.innerHTML = '<i class="fas fa-check-circle" style="color: #00ff88;"></i> Pompe active';
+            } else {
+                pumpValue.textContent = 'OFF';
+                pumpCard.classList.add('off');
+                pumpIndicator.style.color = '#ff4444';
+                pumpStatus.innerHTML = '<i class="fas fa-stop-circle" style="color: #ff4444;"></i> Pompe arrêtée';
+            }
+        }
+
+        // ============================================
+        // CONTRÔLE DE LA POMPE
+        // ============================================
+        function controlPump(state) {
+            if (!mqttClient || !mqttClient.connected) {
+                alert('⚠️ Non connecté au broker MQTT');
+                return;
+            }
+            
+            mqttClient.publish(TOPICS.PUMP, state, { qos: 1 }, (err) => {
+                if (err) {
+                    console.error('❌ Erreur envoi:', err);
+                    alert('Erreur lors de l\'envoi de la commande');
+                } else {
+                    console.log(`✅ Commande envoyée: Pompe ${state}`);
+                    
+                    // Feedback visuel
+                    const btn = state === 'ON' ? 
+                        document.querySelector('.btn-on') : 
+                        document.querySelector('.btn-off');
+                    btn.style.transform = 'scale(0.9)';
+                    setTimeout(() => btn.style.transform = '', 200);
+                }
+            });
+        }
+
+        // ============================================
+        // GRAPHIQUE CHART.JS
+        // ============================================
+        function initChart() {
+            const ctx = document.getElementById('historyChart').getContext('2d');
+            
+            chart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [
+                        {
+                            label: 'Température (°C)',
+                            data: [],
+                            borderColor: '#ff6b6b',
+                            backgroundColor: 'rgba(255, 107, 107, 0.1)',
+                            borderWidth: 2,
+                            tension: 0.4,
+                            fill: true
+                        },
+                        {
+                            label: 'Humidité Air (%)',
+                            data: [],
+                            borderColor: '#4ecdc4',
+                            backgroundColor: 'rgba(78, 205, 196, 0.1)',
+                            borderWidth: 2,
+                            tension: 0.4,
+                            fill: true
+                        },
+                        {
+                            label: 'Humidité Sol (%)',
+                            data: [],
+                            borderColor: '#95e1d3',
+                            backgroundColor: 'rgba(149, 225, 211, 0.1)',
+                            borderWidth: 2,
+                            tension: 0.4,
+                            fill: true
+                        },
+                        {
+                            label: 'Niveau Eau (%)',
+                            data: [],
+                            borderColor: '#45b7d1',
+                            backgroundColor: 'rgba(69, 183, 209, 0.1)',
+                            borderWidth: 2,
+                            tension: 0.4,
+                            fill: true
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false  // On utilise notre légende custom
+                        },
+                        tooltip: {
+                            backgroundColor: 'rgba(0, 0, 0, 0.8)',
+                            titleColor: '#fff',
+                            bodyColor: '#fff',
+                            borderColor: '#00d4ff',
+                            borderWidth: 1
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                            ticks: { color: '#888' }
+                        },
+                        y: {
+                            min: 0,
+                            max: 100,
+                            grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                            ticks: { color: '#888' }
+                        }
+                    },
+                    interaction: {
+                        intersect: false,
+                        mode: 'index'
+                    }
+                }
+            });
+        }
+
+        // ============================================
+        // CHARGEMENT DONNÉES HISTORIQUES (depuis Neon)
+        // ============================================
+        async function loadHistoricalData() {
+            try {
+                console.log('📊 Chargement données historiques...');
+                
+                const response = await fetch(`${API_URL}?limit=50`);
+                const result = await response.json();
+                
+                if (!result.success) {
+                    console.error('❌ Erreur API:', result.error);
+                    return;
+                }
+                
+                // Les données sont triées DESC, on inverse pour le graphique
+                const data = result.data.reverse();
+                
+                // Mettre à jour le graphique
+                chart.data.labels = data.map(d => {
+                    const date = new Date(d.created_at);
+                    return date.toLocaleTimeString('fr-FR', { 
+                        hour: '2-digit', 
+                        minute: '2-digit' 
+                    });
+                });
+                
+                chart.data.datasets[0].data = data.map(d => d.temperature);
+                chart.data.datasets[1].data = data.map(d => d.humidite_air);
+                chart.data.datasets[2].data = data.map(d => d.humidite_sol);
+                chart.data.datasets[3].data = data.map(d => d.niveau_eau);
+                
+                chart.update();
+                
+                console.log(`✅ ${data.length} points chargés`);
+                
+            } catch (error) {
+                console.error('❌ Erreur chargement:', error);
+                console.log('⚠️ Utilisation de données de démonstration');
+                loadDemoData();
+            }
+        }
+
+        // ============================================
+        // DONNÉES DE DÉMONSTRATION (si API indisponible)
+        // ============================================
+        function loadDemoData() {
+            const hours = [];
+            const temp = [], humAir = [], humSol = [], water = [];
+            
+            for (let i = 0; i < 24; i++) {
+                hours.push(`${i.toString().padStart(2, '0')}:00`);
+                temp.push(20 + Math.random() * 10);
+                humAir.push(50 + Math.random() * 30);
+                humSol.push(20 + Math.random() * 40);
+                water.push(60 + Math.random() * 30);
+            }
+            
+            chart.data.labels = hours;
+            chart.data.datasets[0].data = temp;
+            chart.data.datasets[1].data = humAir;
+            chart.data.datasets[2].data = humSol;
+            chart.data.datasets[3].data = water;
+            chart.update();
+        }
+
+        // ============================================
+        // UTILITAIRES
+        // ============================================
+        function updateConnectionStatus(connected) {
+            const statusEl = document.getElementById('connectionStatus');
+            if (connected) {
+                statusEl.className = 'status status-connected';
+                statusEl.innerHTML = '<i class="fas fa-circle"></i> Connecté';
+            } else {
+                statusEl.className = 'status status-disconnected';
+                statusEl.innerHTML = '<i class="fas fa-circle"></i> Déconnecté';
+            }
+        }
+
+        function updateLastUpdate() {
+            const now = new Date();
+            document.getElementById('lastUpdate').textContent = 
+                now.toLocaleTimeString('fr-FR');
+        }
+    </script>
+
+</body>
+</html>
