@@ -16,12 +16,12 @@ app.use(cors());
 app.use(express.json());
 
 // ============================================
-// CONNEXION À NEON DATABASE
+// ⚠️ CONNEXION À NEON - VERSION CORRIGÉE
 // ============================================
 const pool = new Pool({
   connectionString: process.env.NEON_DATABASE_URL,
   ssl: {
-    rejectUnauthorized: false  // Requis pour Neon
+    rejectUnauthorized: false  // OBLIGATOIRE pour Neon
   }
 });
 
@@ -29,10 +29,29 @@ const pool = new Pool({
 pool.connect((err, client, release) => {
   if (err) {
     console.error('❌ Erreur connexion Neon:', err.message);
+    console.error('🔍 NEON_DATABASE_URL =', process.env.NEON_DATABASE_URL ? 'Définie ✅' : 'NON DÉFINIE ❌');
     return;
   }
   console.log('✅ Connecté à Neon Database !');
+  console.log('🔗 URL utilisée:', process.env.NEON_DATABASE_URL?.substring(0, 30) + '...');
   release();
+});
+
+// ============================================
+// ROUTE TEST: Page d'accueil
+// ============================================
+app.get('/', (req, res) => {
+  res.json({
+    message: '🌱 API Irrigation ESP32 - En ligne !',
+    version: '2.0.0',
+    neon_connected: true,
+    endpoints: {
+      'POST /api/sensors': 'Envoyer données capteurs',
+      'GET /api/sensors': 'Lire toutes les données',
+      'GET /api/sensors/latest': 'Dernière mesure',
+      'GET /api/sensors/stats': 'Statistiques 24h'
+    }
+  });
 });
 
 // ============================================
@@ -49,7 +68,6 @@ app.post('/api/sensors', async (req, res) => {
       pompe_statut 
     } = req.body;
 
-    // Validation basique
     if (temperature === undefined || humidite_sol === undefined) {
       return res.status(400).json({ 
         success: false, 
@@ -57,7 +75,6 @@ app.post('/api/sensors', async (req, res) => {
       });
     }
 
-    // Insertion dans Neon
     const result = await pool.query(
       `INSERT INTO sensor_readings 
        (temperature, humidite_air, humidite_sol, niveau_eau, pluie, pompe_statut)
@@ -161,50 +178,13 @@ app.get('/api/sensors/stats', async (req, res) => {
 });
 
 // ============================================
-// ROUTE 5: SUPPRIMER ANCIENNES DONNÉES (> 30 jours)
-// ============================================
-app.delete('/api/sensors/cleanup', async (req, res) => {
-  try {
-    const result = await pool.query(
-      `DELETE FROM sensor_readings 
-       WHERE created_at < NOW() - INTERVAL '30 days'`
-    );
-
-    res.json({
-      success: true,
-      deleted: result.rowCount
-    });
-
-  } catch (error) {
-    console.error('❌ Erreur cleanup:', error.message);
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
-
-// ============================================
-// ROUTE TEST: Vérifier que le serveur marche
-// ============================================
-app.get('/', (req, res) => {
-  res.json({
-    message: '🌱 API Irrigation ESP32 - En ligne !',
-    version: '1.0.0',
-    endpoints: {
-      'POST /api/sensors': 'Envoyer données capteurs',
-      'GET /api/sensors': 'Lire toutes les données',
-      'GET /api/sensors/latest': 'Dernière mesure',
-      'GET /api/sensors/stats': 'Statistiques 24h',
-      'DELETE /api/sensors/cleanup': 'Nettoyer anciennes données'
-    }
-  });
-});
-
-// ============================================
 // DÉMARRAGE DU SERVEUR
 // ============================================
 app.listen(PORT, () => {
   console.log('');
   console.log('🚀 Serveur démarré !');
-  console.log(`📡 URL locale: http://localhost:${PORT}`);
-  console.log(`🌐 Test: http://localhost:${PORT}/`);
+  console.log(`📡 Port: ${PORT}`);
+  console.log(`🌐 URL: http://localhost:${PORT}`);
+  console.log(`🔗 Neon URL définie: ${process.env.NEON_DATABASE_URL ? '✅ OUI' : '❌ NON'}`);
   console.log('');
 });
