@@ -462,7 +462,7 @@
         // ============================================
         
         // Broker MQTT public (HiveMQ)
-        const MQTT_BROKER = 'wss://broker.hivemq.com:8884/mqtt';
+        const MQTT_BROKER = 'wss://broker.emqx.io:8084/mqtt';
         
         // ⚠️ REMPLACEZ par l'URL de votre backend Vercel
         const API_URL = 'https://backend-irrigation.vercel.app/api/sensors';
@@ -844,6 +844,164 @@
                 now.toLocaleTimeString('fr-FR');
         }
     </script>
+
+<!-- ============================================
+     SOLUTION FINALE : Adapté aux VRAIS topics de votre ESP32
+     ============================================ -->
+<script>
+    // ============================================
+    // CONFIGURATION - Topics RÉELS de votre ESP32
+    // ============================================
+    const TOPICS_REELS = {
+        PUMP_AUTO: 'irrigation/pump/auto',
+        PUMP_STATUS: 'irrigation/pump/status',
+        SENSOR_LIGHT: 'irrigation/sensor/light',
+        SENSOR_MOISTURE: 'irrigation/sensor/moisture',
+        TEMP: 'irrigation/temperature',
+        HUM_AIR: 'irrigation/humidite_air',
+        HUM_SOL: 'irrigation/humidite_sol',
+        WATER: 'irrigation/niveau_eau',
+        RAIN: 'irrigation/pluie',
+        PUMP: 'irrigation/pompe_statut',
+        ALL: 'irrigation/toutes_donnees'
+    };
+
+    // ============================================
+    // GESTIONNAIRE UNIVERSEL DES MESSAGES MQTT
+    // ============================================
+    function handleMQTTMessage(topic, message) {
+        const value = message.toString();
+        console.log('📨 [' + topic + '] = ' + value);
+        
+        // Pompe status
+        if (topic === TOPICS_REELS.PUMP_STATUS || topic === TOPICS_REELS.PUMP) {
+            var pumpValue = document.getElementById('pumpValue');
+            var pumpCard = document.getElementById('pumpCard');
+            if (pumpValue) {
+                pumpValue.textContent = value;
+                if (value === 'ON') {
+                    pumpValue.style.color = '#00ff88';
+                    if (pumpCard) pumpCard.classList.remove('off');
+                } else {
+                    pumpValue.style.color = '#ff4444';
+                    if (pumpCard) pumpCard.classList.add('off');
+                }
+            }
+            updateLastUpdate();
+        }
+        
+        // Capteur humidité sol
+        if (topic === TOPICS_REELS.SENSOR_MOISTURE || topic === TOPICS_REELS.HUM_SOL) {
+            var humSol = parseInt(value);
+            var humSolValue = document.getElementById('humSolValue');
+            if (humSolValue) humSolValue.textContent = humSol;
+            
+            var statusEl = document.getElementById('humSolStatus');
+            if (statusEl) {
+                if (humSol < 40) {
+                    statusEl.innerHTML = '⚠️ Sol sec';
+                } else {
+                    statusEl.innerHTML = '✅ Humidité OK';
+                }
+            }
+            updateLastUpdate();
+        }
+        
+        // Anciens topics (compatibilité)
+        if (topic === TOPICS_REELS.TEMP) {
+            var tempValue = document.getElementById('tempValue');
+            if (tempValue) tempValue.textContent = parseFloat(value).toFixed(1);
+            updateLastUpdate();
+        }
+        
+        if (topic === TOPICS_REELS.HUM_AIR) {
+            var humAirValue = document.getElementById('humAirValue');
+            var humAirBar = document.getElementById('humAirBar');
+            if (humAirValue) humAirValue.textContent = parseFloat(value).toFixed(0);
+            if (humAirBar) humAirBar.style.width = value + '%';
+            updateLastUpdate();
+        }
+        
+        if (topic === TOPICS_REELS.WATER) {
+            var waterValue = document.getElementById('waterValue');
+            var waterBar = document.getElementById('waterBar');
+            if (waterValue) waterValue.textContent = value;
+            if (waterBar) waterBar.style.width = value + '%';
+            updateLastUpdate();
+        }
+        
+        if (topic === TOPICS_REELS.RAIN) {
+            var rainValue = document.getElementById('rainValue');
+            if (rainValue) rainValue.textContent = value;
+            updateLastUpdate();
+        }
+        
+        // Topic JSON complet
+        if (topic === TOPICS_REELS.ALL) {
+            try {
+                var d = JSON.parse(value);
+                if (d.temperature) document.getElementById('tempValue').textContent = parseFloat(d.temperature).toFixed(1);
+                if (d.humidite_air) {
+                    document.getElementById('humAirValue').textContent = parseFloat(d.humidite_air).toFixed(0);
+                    document.getElementById('humAirBar').style.width = d.humidite_air + '%';
+                }
+                if (d.humidite_sol) document.getElementById('humSolValue').textContent = d.humidite_sol;
+                if (d.niveau_eau) {
+                    document.getElementById('waterValue').textContent = d.niveau_eau;
+                    document.getElementById('waterBar').style.width = d.niveau_eau + '%';
+                }
+                if (d.pluie) document.getElementById('rainValue').textContent = d.pluie;
+                if (d.pompe || d.pump) {
+                    var pumpVal = d.pompe || d.pump;
+                    document.getElementById('pumpValue').textContent = pumpVal;
+                }
+                updateLastUpdate();
+            } catch(e) {}
+        }
+    }
+
+    // ============================================
+    // MODIFIER LA GESTION MQTT EXISTANTE
+    // ============================================
+    var checkAndReplace = setInterval(function() {
+        if (typeof mqttClient !== 'undefined' && mqttClient) {
+            clearInterval(checkAndReplace);
+            
+            mqttClient.removeAllListeners('message');
+            
+            mqttClient.on('message', function(topic, message) {
+                handleMQTTMessage(topic, message);
+            });
+            
+            console.log('✅ Handler MQTT universel activé !');
+            
+            var newTopics = [
+                TOPICS_REELS.PUMP_AUTO,
+                TOPICS_REELS.PUMP_STATUS,
+                TOPICS_REELS.SENSOR_LIGHT,
+                TOPICS_REELS.SENSOR_MOISTURE
+            ];
+            
+            mqttClient.subscribe(newTopics, function(err) {
+                if (err) {
+                    console.error('❌ Erreur abonnement:', err);
+                } else {
+                    console.log('📡 Abonné aux nouveaux topics:', newTopics);
+                }
+            });
+        }
+    }, 1000);
+
+    // ============================================
+    // UTILITAIRE
+    // ============================================
+    function updateLastUpdate() {
+        var el = document.getElementById('lastUpdate');
+        if (el) el.textContent = new Date().toLocaleTimeString('fr-FR');
+    }
+
+    console.log('🚀 Script universel MQTT chargé - en attente des messages...');
+</script>
 
 </body>
 </html>
